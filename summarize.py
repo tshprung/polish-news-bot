@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import requests
 import openai
 from openai import OpenAI
+from api_usage import chat_completion
 
 from article_fetch import fetch_article_body
 from config import (
@@ -61,16 +62,16 @@ log = logging.getLogger(__name__)
 _SUMMARY_CAP = str(MAX_SUMMARY_WORDS)
 
 
-def _chat_create(client: OpenAI, *, model: str, messages: list[dict], max_out: int):
+def _chat_create(client: OpenAI, *, model: str, messages: list[dict], max_out: int, stage="translation"):
     try:
-        return client.chat.completions.create(
+        return chat_completion(client, stage=stage,
             model=model,
             max_completion_tokens=max_out,
             messages=messages,
         )
     except openai.BadRequestError as e:
         if "Unsupported parameter: 'max_completion_tokens'" in str(e):
-            return client.chat.completions.create(
+            return chat_completion(client, stage=stage,
                 model=model,
                 max_tokens=max_out,
                 messages=messages,
@@ -306,6 +307,7 @@ def classify(client: OpenAI, text: str):
     response = _chat_create(
         client,
         model=OPENAI_MODEL_CLASSIFY,
+        stage="classification",
         max_out=5,
         messages=[
             {"role": "system", "content": CLASSIFY_PROMPT},

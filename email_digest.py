@@ -199,7 +199,8 @@ def _build_digest_prompt(slot: str, selected: list[dict]) -> tuple[str, str]:
 
 def render_email_digest_html(client: OpenAI, slot: str, selected: list[dict]) -> str:
     system, user = _build_digest_prompt(slot, selected)
-    resp = client.chat.completions.create(
+    from api_usage import chat_completion
+    resp = chat_completion(client, stage="email_digest",
         model=OPENAI_MODEL_EMAIL_DIGEST,
         max_completion_tokens=1600,
         messages=[

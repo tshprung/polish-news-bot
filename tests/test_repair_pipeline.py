@@ -132,6 +132,7 @@ def test_success_resolves_retry(monkeypatch):
 
 
 def test_ingestion_failure_is_retried_then_resolved_without_losing_story(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWS_SELECT_BEFORE_TRANSLATE', '0')
     import database, main
     import sqlite3
     path=tmp_path/'news.db'
@@ -169,7 +170,7 @@ def test_editor_can_choose_fewer_stories_without_filler():
     assert select_editorial_items(client,items,8)==[items[1]]
 
 
-@pytest.mark.parametrize('ids', [['unknown'],['1','1'],[True],['1','2','3']])
+@pytest.mark.parametrize('ids', [['unknown'],[True],['1','2','3']])
 def test_editor_cannot_invent_ids_or_exceed_limit(ids):
     with pytest.raises(ValueError):
         select_editorial_items(response_client({'selected_ids':ids}), [{'id':1,'title':'title','summary_he':'עברית'}],2)

@@ -13,7 +13,30 @@ incidents and opinion polls remain excluded.
   alerts; these use `NEWS_TELEGRAM_MIN_SCORE` (default 40). Routine local crime
   receives no city bonus. Optional immediate alerts are separate from the digest's
   daily story budget.
-- The daily brief uses up to `NEWS_DIGEST_MAX_ITEMS` existing Hebrew summaries
+- With `NEWS_SELECT_BEFORE_TRANSLATE=1` (default), daily-only collection stores
+  Polish headlines/excerpts without model calls. At digest time the classifier
+  model screens every candidate in batches of up to 60, then combines the
+  shortlists. Final selection uses `NEWS_FINAL_SELECTION_MODEL` (defaults
+  to the summary model), so the cheapest screener does not make the final
+  editorial decision. Verified Hebrew finalists are checked for editorial relevance
+  again before delivery; rejected filler can be replaced from the bounded reserve
+  pool. Delivered stories from the preceding seven days inform selection;
+  material new developments remain eligible. Only the strongest candidates fetch
+  full sources and receive Hebrew summaries and verification. The summary and
+  Hebrew-review models are unchanged. When using GPT-5.4 mini, final selection
+  and Hebrew verification use a bounded low reasoning allowance. The final
+  selector compares up to 200 screening survivors together, avoiding another
+  cheap elimination round for a slightly larger combined shortlist.
+- `NEWS_DAILY_TRANSLATION_LIMIT=16` limits new translation candidates per Warsaw
+  day, including failures and reserves (configurable 10–20). Successful drafts
+  are cached before sending; a failed send can reuse them. The allowance is
+  persisted before model calls, so restarting the process does not reset it.
+  Each candidate can still require internal translation retries. Unverified
+  technical failures may be tried again the next day while within 48 hours;
+  intentional editorial skips are rejected separately. Preview mode neither
+  claims the allowance nor caches drafts. Optional immediate alerts or email
+  delivery retain the legacy ingestion pipeline; set this flag to 0 to opt out.
+- The daily brief uses up to `NEWS_DIGEST_MAX_ITEMS` verified Hebrew summaries
   (default 8, maximum 10), each with its own source. Concrete decisions, reports,
   emergency warnings and other observable developments rank above commentary
   and political reactions. Pending stories are re-ranked at delivery time.
@@ -21,10 +44,11 @@ incidents and opinion polls remain excluded.
   fill slots with routine local incidents or recycled reactions. It requires a
   substantive Polish stake for foreign reporting and prioritizes national policy,
   appointments and oversight. `NEWS_EDITORIAL_MODEL` defaults to the classifier
-  model; it adds one batched call per daily brief (up to 60 shortlisted candidates),
-  with one retry if the returned selection is invalid.
-- A Hebrew copy editor checks only the stories about to be sent (one batch call
-  for the brief, or one call per immediate alert). It checks sentence subjects,
+  model, with one retry if the returned selection is invalid. Large candidate
+  pools require multiple screening calls; they are not truncated by rule score.
+- A Hebrew copy editor checks only the stories about to be sent (a batch call
+  for the brief, additional batches if reserves are needed, or one call per
+  immediate alert). It checks sentence subjects,
   grammar, names, units and institutional terminology against retained original
   Polish source text. Older queued items fetch their source before editing.
   Verified edits must include quotations that actually occur in the source, and
@@ -38,28 +62,34 @@ incidents and opinion polls remain excluded.
   against that day's configured limit. A long brief may still span several
   consecutive Telegram messages because of the platform's length limit.
 - Only successfully delivered entries are marked sent. Omitted entries remain
-  pending for up to 48 hours after ingestion; older entries expire separately
+  pending for up to 48 hours after ingestion/publication; older entries expire separately
   and are never labelled delivered. Successful message chunks are committed
   before sending the next chunk.
 - Normal eight-story briefs use short linked outlet names and count rendered text
   (UTF-16 units), excluding hidden URLs and HTML tags. They stay in one message
   whenever they fit; splitting occurs only above a conservative 4,000-unit limit.
-- Translation/formatting/geography failures are queued separately from deliberate
+- In legacy ingestion mode, translation/formatting/geography failures are queued separately from deliberate
   editorial skips. They get up to three total attempts, with backoff, while still
   within 48 hours of publication. Exhaustion is reported to the administrator.
   Valid Hebrew prefixes such as ה־NIK no longer trigger a non-Hebrew rejection.
-- Shared story memory covers queued stories, alerts and daily digests from the
+- Legacy story memory covers queued stories, alerts and daily digests from the
   preceding seven days. The newest 2,000 records are searched locally; up to 40
   candidates ranked by vocabulary overlap are compared with the incoming summary.
   The model rejects repeated facts and preserves material updates or uncertain
   matches. This is bounded, probabilistic duplicate detection, not a guarantee.
-- `NEWS_NOVELTY_ENABLED=1` enables this comparison by default. It adds one model
-  call per accepted article when history exists. `NEWS_NOVELTY_MODEL` defaults to
+- `NEWS_NOVELTY_ENABLED=1` enables this comparison by default. Deferred translation
+  checks only translated finalists against delivered history and other finalists in
+  the same brief; legacy ingestion
+  checks each accepted article. `NEWS_NOVELTY_MODEL` defaults to
   the classifier model. Set `NEWS_NOVELTY_ENABLED=0` to disable semantic checks;
   identical-copy checks still run. API or parsing failures retain the article.
 - Existing database history is reused. No database reset is needed. As with any
   remote send, a crash after Telegram accepts a message but before the database
   commit can cause a retry; Telegram sending and SQLite cannot be atomic.
+- Every completed model response with provider usage records an `API usage:` log
+  line containing stage, model, input, cached-input and output token counts.
+  It contains no article text or credentials. SDK retries without a usable
+  response may not appear; these logs are not a replacement for provider billing.
 
 ## Setup and scheduling
 

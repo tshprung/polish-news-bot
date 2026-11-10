@@ -6,14 +6,17 @@ import re
 
 from config import OPENAI_MODEL_CLASSIFY
 from database import get_recent_story_items
+from api_usage import chat_completion
 
 log = logging.getLogger(__name__)
 
 
-def repeated_story_id(conn, client, article: dict, summary_he: str) -> int | None:
+def repeated_story_id(conn, client, article: dict, summary_he: str, delivered_only=False, additional_items=None) -> int | None:
     if os.environ.get("NEWS_NOVELTY_ENABLED", "1") != "1":
         return None
-    recent = get_recent_story_items(conn)
+    recent = [item for item in get_recent_story_items(conn, delivered_only=delivered_only)
+              if item.get("article_id") != article.get("id")]
+    recent.extend(item for item in (additional_items or []) if item.get('article_id') != article.get('id'))
     if not recent:
         return None
     # Rank by shared words, but retain candidates even with zero lexical overlap.
@@ -24,7 +27,7 @@ def repeated_story_id(conn, client, article: dict, summary_he: str) -> int | Non
     recent.sort(key=lambda item: len(incoming & tokens(item["title"] + " " + item["summary_he"])), reverse=True)
     candidates = recent[:40]
     try:
-        response = client.chat.completions.create(
+        response = chat_completion(client, stage="novelty",
             model=os.environ.get("NEWS_NOVELTY_MODEL", OPENAI_MODEL_CLASSIFY),
             max_completion_tokens=150,
             response_format={"type": "json_object"},

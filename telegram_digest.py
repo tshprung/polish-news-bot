@@ -16,6 +16,8 @@ from telegram_format import format_digest_chunks
 from email_digest import score_and_classify_item
 from dedup import save_dedup_snapshot
 from telegram_bot import send_to_telegram, telegram_html_anchor
+from collection import deferred_translation_enabled
+from daily_translation import prepare_shortlisted_items
 
 log = logging.getLogger(__name__)
 
@@ -47,12 +49,18 @@ def _diversify_items(items: list[dict], limit: int) -> list[dict]:
     return selected
 
 
-def prepare_daily_telegram_digest(conn, client, session, timeout, limit=None):
+def prepare_daily_telegram_digest(conn, client, session, timeout, limit=None, persist=False):
     """Read candidates and run source-backed selection/editing; never consume/send."""
     items = get_unsent_telegram_digest_items(conn)
     for item in items:
         score, category, _ = score_and_classify_item(item["title"], item["source"], item["url"], item["summary_he"])
         item.update(importance_score=score, category=category)
+    if deferred_translation_enabled():
+        edited = prepare_shortlisted_items(conn, client, session, timeout, items,
+                                          _max_items() if limit is None else limit, persist=persist)
+        now = datetime.now(ZoneInfo("Europe/Warsaw"))
+        return format_digest_chunks(edited, now.strftime("%d.%m.%Y"))
+    items = [item for item in items if item['summary_he']]
     selected = select_editorial_items(client, items, _max_items() if limit is None else limit)
     sourced = []
     for item in selected:
@@ -79,7 +87,7 @@ def send_daily_telegram_digest(conn, client: OpenAI, session, timeout) -> bool:
     if completed or remaining <= 0:
         log.info("Telegram digest already delivered today (%d stories)", delivered_today)
         return False
-    chunks = prepare_daily_telegram_digest(conn, client, session, timeout, remaining)
+    chunks = prepare_daily_telegram_digest(conn, client, session, timeout, remaining, persist=True)
     for message, delivered in chunks:
         send_to_telegram(session, message, timeout=timeout)
         mark_telegram_digest_items_sent(conn, [int(x["id"]) for x in delivered], "evening", now.isoformat())

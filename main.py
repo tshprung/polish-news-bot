@@ -46,6 +46,7 @@ from hebrew_editor import edit_hebrew_items
 from telegram_bot import notify_admin, send_to_telegram, telegram_html_anchor
 from telegram_digest import send_daily_telegram_digest, prepare_daily_telegram_digest
 from retry_queue import is_translation_failure, schedule_article_retry, resolve_article_retry
+from collection import deferred_translation_enabled
 
 logging.basicConfig(
     level=logging.INFO,
@@ -76,7 +77,8 @@ def run_ingestion():
     conn = init_db()
     session = make_http_session()
     to = request_timeout()
-    client: OpenAI = openai_client()
+    deferred = deferred_translation_enabled()
+    client = None if deferred else openai_client()
     min_score = _telegram_min_score()
 
     if not ADMIN_TELEGRAM_ID:
@@ -105,6 +107,14 @@ def run_ingestion():
             if is_zeit_jahrgang_index_url(article.get("link")):
                 log.info("Skipped (ZEIT year hub URL): %s", article["title"][:70])
                 _mark_seen(conn, article)
+                continue
+
+            if deferred:
+                score, category, region = score_and_classify_item(article['title'], article['source'], article['link'], '')
+                store_email_digest_item(conn, article, '', score, category, region)
+                save_dedup_snapshot(conn, article['id'], article['title'], article.get('summary', ''), int(time.time()))
+                _mark_seen(conn, article)
+                log.info('Collected Polish candidate without API calls: %s', article['title'][:70])
                 continue
 
             immediate_allowed = _immediate_alerts_enabled()

@@ -14,6 +14,7 @@ from telegram_digest import _diversify_items, send_daily_telegram_digest
 
 @pytest.fixture(autouse=True)
 def isolate_copy_editing(monkeypatch):
+    monkeypatch.setenv('NEWS_SELECT_BEFORE_TRANSLATE', '0')
     # Delivery tests exercise persistence and retries; editor validation has its own suite.
     monkeypatch.setattr('telegram_digest.edit_hebrew_items', lambda client, items: items)
     monkeypatch.setattr('telegram_digest.select_editorial_items', lambda client, items, limit: _diversify_items(items, limit))

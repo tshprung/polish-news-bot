@@ -42,6 +42,8 @@ def init_db():
         "CREATE TABLE IF NOT EXISTS channel_rate_limits (rate_key TEXT PRIMARY KEY, last_sent_epoch INTEGER NOT NULL)"
     )
     init_retry_queue(conn)
+    conn.execute("CREATE TABLE IF NOT EXISTS digest_translation_attempts (local_date TEXT NOT NULL, article_id TEXT NOT NULL, PRIMARY KEY(local_date, article_id))")
+    conn.execute("DELETE FROM digest_translation_attempts WHERE local_date < date('now', '-14 days')")
     _migrate_weather_rate_to_channel_limits(conn)
     conn.execute("CREATE TABLE IF NOT EXISTS telegram_digest_days (local_date TEXT PRIMARY KEY, completed_at TEXT NOT NULL)")
     _init_email_digest_items(conn)
@@ -84,13 +86,15 @@ def _init_email_digest_items(conn: sqlite3.Connection) -> None:
                 pass
     if "source_text" not in cols:
         conn.execute("ALTER TABLE email_digest_items ADD COLUMN source_text TEXT NOT NULL DEFAULT ''")
+    if "rss_summary" not in cols:
+        conn.execute("ALTER TABLE email_digest_items ADD COLUMN rss_summary TEXT NOT NULL DEFAULT ''")
     if "telegram_digest_status" not in cols:
         conn.execute("ALTER TABLE email_digest_items ADD COLUMN telegram_digest_status TEXT NOT NULL DEFAULT 'pending'")
     conn.execute("UPDATE email_digest_items SET telegram_digest_status = 'sent' WHERE telegram_digest_sent_at IS NOT NULL")
     # A missed digest should not dump an unbounded backlog into today's brief.
     conn.execute("UPDATE email_digest_items SET telegram_digest_status = 'expired' "
-                 "WHERE telegram_digest_status = 'pending' AND created_at < ?",
-                 ((datetime.now(timezone.utc) - timedelta(hours=48)).isoformat(),))
+                 "WHERE telegram_digest_status = 'pending' AND (created_at < ? OR published_epoch < ?)",
+                 ((datetime.now(timezone.utc) - timedelta(hours=48)).isoformat(), int(time.time()) - 48 * 3600))
 
     # Existing email-digest history predates the Telegram daily brief. Do not dump
     # the backlog into the first Telegram brief after deployment.
@@ -162,10 +166,10 @@ def store_email_digest_item(conn, article: dict, summary_he: str, importance_sco
         pass
     cur = conn.execute(
         "INSERT OR IGNORE INTO email_digest_items "
-        "(article_id, url, title, source, published_at, published_epoch, created_at, summary_he, importance_score, category, region, source_text) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "(article_id, url, title, source, published_at, published_epoch, created_at, summary_he, importance_score, category, region, source_text, rss_summary) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (article.get("id"), article.get("link"), article.get("title"), article.get("source"), published_at,
-         published_epoch, now_iso, summary_he, int(importance_score or 0), category, region, article.get("source_text", "")[:8000]),
+         published_epoch, now_iso, summary_he, int(importance_score or 0), category, region, article.get("source_text", "")[:8000], (article.get("summary") or "")[:4000]),
     )
     return bool(cur.rowcount)
 
@@ -174,14 +178,14 @@ def _rows_to_digest_items(rows) -> list[dict]:
     return [
         {"id": r[0], "article_id": r[1], "url": r[2], "title": r[3], "source": r[4],
          "published_at": r[5], "published_epoch": r[6], "created_at": r[7], "summary_he": r[8],
-         "importance_score": r[9], "category": r[10], "region": r[11], "source_text": r[12] if len(r) > 12 else ""}
+         "importance_score": r[9], "category": r[10], "region": r[11], "source_text": r[12] if len(r) > 12 else "", "rss_summary": r[13] if len(r) > 13 else ""}
         for r in rows
     ]
 
 
 def get_unsent_email_digest_items(conn) -> list[dict]:
     cur = conn.execute(
-        "SELECT id, article_id, url, title, source, published_at, published_epoch, created_at, summary_he, importance_score, category, region, source_text "
+        "SELECT id, article_id, url, title, source, published_at, published_epoch, created_at, summary_he, importance_score, category, region, source_text, rss_summary "
         "FROM email_digest_items WHERE email_digest_sent_at IS NULL ORDER BY importance_score DESC, id ASC"
     )
     return _rows_to_digest_items(cur.fetchall())
@@ -189,7 +193,7 @@ def get_unsent_email_digest_items(conn) -> list[dict]:
 
 def get_unsent_telegram_digest_items(conn) -> list[dict]:
     cur = conn.execute(
-        "SELECT id, article_id, url, title, source, published_at, published_epoch, created_at, summary_he, importance_score, category, region, source_text "
+        "SELECT id, article_id, url, title, source, published_at, published_epoch, created_at, summary_he, importance_score, category, region, source_text, rss_summary "
         "FROM email_digest_items WHERE telegram_digest_sent_at IS NULL AND telegram_digest_status = 'pending' ORDER BY importance_score DESC, published_epoch DESC, id DESC"
     )
     return _rows_to_digest_items(cur.fetchall())
@@ -257,15 +261,16 @@ def get_new_articles(conn):
 
 
 
-def get_recent_story_items(conn, days: int = 7) -> list[dict]:
+def get_recent_story_items(conn, days: int = 7, delivered_only: bool = False) -> list[dict]:
     """Shared memory for queued stories, immediate alerts, and delivered digests."""
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
     rows = conn.execute(
-        "SELECT id, title, summary_he FROM email_digest_items "
+        "SELECT id, title, summary_he, article_id FROM email_digest_items "
         "WHERE created_at >= ? AND (telegram_digest_sent_at IS NOT NULL OR telegram_digest_status = 'pending') "
+        + ("AND telegram_digest_sent_at IS NOT NULL " if delivered_only else "") +
         "ORDER BY id DESC LIMIT 2000", (cutoff,)
     ).fetchall()
-    return [{"id": row[0], "title": row[1], "summary_he": row[2]} for row in rows]
+    return [{"id": row[0], "title": row[1], "summary_he": row[2], "article_id": row[3]} for row in rows]
 
 
 def telegram_digest_day_state(conn, now: datetime) -> tuple[bool, int]:

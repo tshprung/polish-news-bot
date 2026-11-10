@@ -9,13 +9,16 @@ log = logging.getLogger(__name__)
 
 from config import OPENAI_MODEL_SUMMARIZE
 from summarize import _postprocess_hebrew_summary
+from api_usage import chat_completion
 
 
 def edit_hebrew_items(client, items: list[dict], _attempt: int = 0) -> list[dict]:
     if not items:
         return []
-    response = client.chat.completions.create(
-        model=os.environ.get("NEWS_HEBREW_EDIT_MODEL", OPENAI_MODEL_SUMMARIZE),
+    model = os.environ.get("NEWS_HEBREW_EDIT_MODEL", OPENAI_MODEL_SUMMARIZE)
+    options = {"reasoning_effort": "low"} if model.startswith('gpt-5.4-mini') else {}
+    response = chat_completion(client, stage="hebrew_review",
+        model=model,
         max_completion_tokens=5000,
         response_format={"type": "json_object"},
         messages=[
@@ -55,6 +58,7 @@ def edit_hebrew_items(client, items: list[dict], _attempt: int = 0) -> list[dict
                 for item in items
             ]}, ensure_ascii=False)},
         ],
+        **options,
     )
     choice = response.choices[0]
     if choice.finish_reason != "stop":
@@ -69,6 +73,8 @@ def edit_hebrew_items(client, items: list[dict], _attempt: int = 0) -> list[dict
     originals = {str(item["id"]): item for item in items}
     for item in edited:
         key = item.get("id")
+        if type(key) is int:
+            key = str(key)
         text = item.get("summary_he")
         if key not in originals or key in seen_ids or not isinstance(text, str):
             raise ValueError("Invalid story ID or text in Hebrew copy edit")
