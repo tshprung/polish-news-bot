@@ -1,4 +1,3 @@
-import html
 import logging
 import os
 from collections import Counter
@@ -9,14 +8,10 @@ from openai import OpenAI
 
 from database import (get_unsent_telegram_digest_items, mark_telegram_digest_items_sent,
                       telegram_digest_day_state, complete_telegram_digest_day)
-from hebrew_editor import edit_hebrew_items
-from editorial import select_editorial_items
-from article_fetch import fetch_article_body
 from telegram_format import format_digest_chunks
 from email_digest import score_and_classify_item
 from dedup import save_dedup_snapshot
-from telegram_bot import send_to_telegram, telegram_html_anchor
-from collection import deferred_translation_enabled
+from telegram_bot import send_to_telegram
 from daily_translation import prepare_shortlisted_items
 
 log = logging.getLogger(__name__)
@@ -55,24 +50,8 @@ def prepare_daily_telegram_digest(conn, client, session, timeout, limit=None, pe
     for item in items:
         score, category, _ = score_and_classify_item(item["title"], item["source"], item["url"], item["summary_he"])
         item.update(importance_score=score, category=category)
-    if deferred_translation_enabled():
-        edited = prepare_shortlisted_items(conn, client, session, timeout, items,
-                                          _max_items() if limit is None else limit, persist=persist)
-        now = datetime.now(ZoneInfo("Europe/Warsaw"))
-        return format_digest_chunks(edited, now.strftime("%d.%m.%Y"))
-    items = [item for item in items if item['summary_he']]
-    selected = select_editorial_items(client, items, _max_items() if limit is None else limit)
-    sourced = []
-    for item in selected:
-        if not item.get("source_text"):
-            body = fetch_article_body(session, item["url"], timeout)
-            if body:
-                item["source_text"] = (item["title"] + ". " + body)[:8000]
-        if not item.get("source_text"):
-            log.warning("Digest item %s lacks source evidence; left pending", item["id"])
-            continue
-        sourced.append(item)
-    edited = edit_hebrew_items(client, sourced)
+    edited = prepare_shortlisted_items(conn, client, session, timeout, items,
+                                      _max_items() if limit is None else limit, persist=persist)
     now = datetime.now(ZoneInfo("Europe/Warsaw"))
     return format_digest_chunks(edited, now.strftime("%d.%m.%Y"))
 

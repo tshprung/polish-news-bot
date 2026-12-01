@@ -34,8 +34,10 @@ incidents and opinion polls remain excluded.
   Each candidate can still require internal translation retries. Unverified
   technical failures may be tried again the next day while within 48 hours;
   intentional editorial skips are rejected separately. Preview mode neither
-  claims the allowance nor caches drafts. Optional immediate alerts or email
-  delivery retain the legacy ingestion pipeline; set this flag to 0 to opt out.
+  claims the allowance nor caches drafts. Enabling email or immediate alerts, or
+  setting `NEWS_SELECT_BEFORE_TRANSLATE=0`, translates stories during collection.
+  The evening Telegram digest reuses those drafts and applies the same seven-day
+  delivery history, source verification, and reserve selection in every mode.
 - The daily brief uses up to `NEWS_DIGEST_MAX_ITEMS` verified Hebrew summaries
   (default 8, maximum 10), each with its own source. Concrete decisions, reports,
   emergency warnings and other observable developments rank above commentary

@@ -16,8 +16,9 @@ from telegram_digest import _diversify_items, send_daily_telegram_digest
 def isolate_copy_editing(monkeypatch):
     monkeypatch.setenv('NEWS_SELECT_BEFORE_TRANSLATE', '0')
     # Delivery tests exercise persistence and retries; editor validation has its own suite.
-    monkeypatch.setattr('telegram_digest.edit_hebrew_items', lambda client, items: items)
-    monkeypatch.setattr('telegram_digest.select_editorial_items', lambda client, items, limit: _diversify_items(items, limit))
+    monkeypatch.setattr('daily_translation.edit_hebrew_items', lambda client, items: items)
+    monkeypatch.setattr('daily_translation.shortlist_all_candidates',
+                        lambda client, items, limit, history: _diversify_items(items, limit))
 
 
 @pytest.fixture
@@ -99,6 +100,38 @@ def test_failed_send_leaves_stories_pending(conn, monkeypatch):
         send_daily_telegram_digest(conn, MagicMock(), None, (1, 1))
     assert len(get_unsent_telegram_digest_items(conn)) == 1
     assert conn.execute('SELECT count(*) FROM dedup_recent').fetchone()[0] == 0
+
+
+def test_email_enabled_telegram_uses_delivery_history_and_verified_reserves(conn, monkeypatch):
+    monkeypatch.setenv('EMAIL_DIGEST_ENABLED', 'true')
+    monkeypatch.setenv('NEWS_SELECT_BEFORE_TRANSLATE', '1')
+    monkeypatch.setenv('NEWS_DIGEST_MAX_ITEMS', '8')
+    now = datetime.now(timezone.utc)
+    add(conn, 'pending bill')
+    conn.execute('UPDATE email_digest_items SET created_at=? WHERE id=1',
+                 ((now - timedelta(days=8)).isoformat(),))
+    mark_telegram_digest_items_sent(conn, [1], 'evening', (now - timedelta(days=6)).isoformat())
+    for key in ['reaction', 'bill vetoed', 'unsupported', *(f'story {i}' for i in range(7))]:
+        add(conn, key)
+
+    def select(client, items, limit, history):
+        assert [row['article_id'] for row in history] == ['pending bill']
+        return [item for item in sorted(items, key=lambda row: row['id'])
+                if item['article_id'] != 'reaction'][:limit]
+
+    def edit(client, items):
+        return [item for item in items if item['article_id'] != 'unsupported']
+
+    monkeypatch.setattr('daily_translation.shortlist_all_candidates', select)
+    monkeypatch.setattr('daily_translation.edit_hebrew_items', edit)
+    monkeypatch.setattr('daily_translation.summarize_in_hebrew', lambda *args: pytest.fail('Redundant translation'))
+    sender = MagicMock()
+    monkeypatch.setattr('telegram_digest.send_to_telegram', sender)
+    assert send_daily_telegram_digest(conn, None, None, None)
+    sender.assert_called_once()
+    assert {row['article_id'] for row in get_unsent_telegram_digest_items(conn)} == {'reaction', 'unsupported'}
+    assert len(database.get_unsent_email_digest_items(conn)) == 11
+    assert conn.execute('SELECT count(*) FROM digest_translation_attempts').fetchone()[0] == 0
 
 
 def test_chunked_delivery_commits_each_successful_chunk(conn, monkeypatch):

@@ -264,11 +264,12 @@ def get_new_articles(conn):
 def get_recent_story_items(conn, days: int = 7, delivered_only: bool = False) -> list[dict]:
     """Shared memory for queued stories, immediate alerts, and delivered digests."""
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    condition = "julianday(telegram_digest_sent_at) >= julianday(:cutoff)"
+    if not delivered_only:
+        condition += " OR (telegram_digest_status = 'pending' AND created_at >= :cutoff)"
     rows = conn.execute(
         "SELECT id, title, summary_he, article_id FROM email_digest_items "
-        "WHERE created_at >= ? AND (telegram_digest_sent_at IS NOT NULL OR telegram_digest_status = 'pending') "
-        + ("AND telegram_digest_sent_at IS NOT NULL " if delivered_only else "") +
-        "ORDER BY id DESC LIMIT 2000", (cutoff,)
+        f"WHERE {condition} ORDER BY id DESC LIMIT 2000", {"cutoff": cutoff}
     ).fetchall()
     return [{"id": row[0], "title": row[1], "summary_he": row[2], "article_id": row[3]} for row in rows]
 
