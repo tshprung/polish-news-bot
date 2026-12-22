@@ -25,6 +25,9 @@ def source_label(item: dict) -> str:
     names = {"rmf24.pl": "RMF24", "wiadomosci.onet.pl": "Onet", "wiadomosci.wp.pl": "WP",
              "wydarzenia.interia.pl": "Interia", "wiadomosci.gazeta.pl": "Gazeta.pl",
              "polsatnews.pl": "Polsat News", "tvn24.pl": "TVN24"}
+    names.update({"stat.gov.pl": "GUS", "ure.gov.pl": "URE", "uokik.gov.pl": "UOKiK"})
+    if host == "gov.pl" and urlsplit(item["url"]).path.startswith("/web/rcb/"):
+        return "RCB"
     return names.get(host, host or item.get("source") or "מקור")
 
 

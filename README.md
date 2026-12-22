@@ -13,17 +13,23 @@ incidents and opinion polls remain excluded.
   alerts; these use `NEWS_TELEGRAM_MIN_SCORE` (default 40). Routine local crime
   receives no city bonus. Optional immediate alerts are separate from the digest's
   daily story budget.
-- With `NEWS_SELECT_BEFORE_TRANSLATE=1` (default), daily-only collection stores
-  Polish headlines/excerpts without model calls. At digest time the classifier
-  model screens every candidate in batches of up to 60, then combines the
-  shortlists. Final selection uses `NEWS_FINAL_SELECTION_MODEL` (defaults
+- For Telegram-only operation set `NEWS_SELECT_BEFORE_TRANSLATE=1`,
+  `EMAIL_DIGEST_ENABLED=false` and `NEWS_TELEGRAM_ALERTS_ENABLED=0`. Collection
+  stores Polish headlines and excerpts without model calls. Sources include GUS,
+  URE, UOKiK and the RCB bulletin index. The editor sees Warsaw publication and
+  digest times and prioritizes the last 24 hours. Major ongoing developments can
+  qualify for up to 48 hours. The digest excludes transient air alerts and
+  filters weather warnings older than six hours. Date-only RCB bulletins are
+  restricted to the current Warsaw date and reviewed for continued validity.
+- Pools over 200 candidates are screened in batches of up to 60 by the classifier
+  model. Final selection uses `NEWS_FINAL_SELECTION_MODEL` (defaults
   to the summary model), so the cheapest screener does not make the final
   editorial decision. Verified Hebrew finalists are checked for editorial relevance
   again before delivery; rejected filler can be replaced from the bounded reserve
   pool. Delivered stories from the preceding seven days inform selection;
   material new developments remain eligible. Only the strongest candidates fetch
-  full sources and receive Hebrew summaries and verification. The summary and
-  Hebrew-review models are unchanged. When using GPT-5.4 mini, final selection
+  full sources and receive Hebrew summaries and verification. Shortlisted
+  articles bypass redundant classification. When using GPT-5.4 mini, final selection
   and Hebrew verification use a bounded low reasoning allowance. The final
   selector compares up to 200 screening survivors together, avoiding another
   cheap elimination round for a slightly larger combined shortlist.

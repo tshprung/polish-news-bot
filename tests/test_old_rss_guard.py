@@ -41,7 +41,7 @@ def test_skips_and_marks_stale_rss_items(monkeypatch):
     ]
 
     monkeypatch.setattr(database, "FEEDS", ["https://feed.local/x"])
-    monkeypatch.setattr(database.feedparser, "parse", lambda _url: _Feed(entries))
+    monkeypatch.setattr("official_sources.feedparser.parse", lambda _url: _Feed(entries))
 
     c = _conn()
     out = database.get_new_articles(c)

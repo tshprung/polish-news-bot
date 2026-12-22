@@ -141,7 +141,7 @@ def run_ingestion():
                     if not skip_admin_notify_for_article(article, skip_reason):
                         notify_admin(session, article, skip_reason, ADMIN_TELEGRAM_ID, to)
                 else:
-                    log.info("Skipped (not Poland-related): %s", article["title"][:70])
+                    log.info("Skipped by model: %s", article["title"][:70])
                 _mark_seen(conn, article)
                 continue
 

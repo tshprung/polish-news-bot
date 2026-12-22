@@ -1,10 +1,12 @@
 """Translate a bounded shortlist, retaining the original source and delivery checks."""
 import logging
 import os
+import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from article_fetch import fetch_article_body
+from config import fold_pl
 from database import get_recent_story_items
 from editorial import shortlist_all_candidates
 from hebrew_editor import edit_hebrew_items
@@ -13,6 +15,34 @@ from story_memory import repeated_story_id
 from summarize import summarize_in_hebrew
 
 log = logging.getLogger(__name__)
+
+_WARNING = re.compile(
+    r"\b(?:alert\w* rcb|rcb (?:ostrzega|rozszerz|wysla|objel)|imgw|"
+    r"ostrzezen\w* (?:przed|meteo)|ostrzezen\w* \w+ stopnia|alarm\w* (?:lotnicz|powietrzn)|"
+    r"wichur\w*|siln\w* (?:wiatr|mroz)|burze\b|prognoza pogody|zagrozenie z powietrza)"
+)
+_AIR_ALERT = re.compile(r"atak\w* (?:powietrzn|rosji)|ukrain|obron\w* powietrzn|zagrozenie z powietrza|nalot")
+
+
+def timely_for_digest(item, now):
+    """Keep long-lived developments eligible for a second evening, not old alerts."""
+    published = item.get("published_epoch")
+    if published is None and item.get("created_at"):
+        published = datetime.fromisoformat(item["created_at"]).timestamp()
+    age = now.timestamp() - published if published is not None else None
+    if age is not None and (age < -900 or age > 48 * 3600):
+        return False
+    title = fold_pl(item["title"])
+    excerpt = fold_pl(item.get("rss_summary") or "")
+    if not (_WARNING.search(title) or re.search(r"\balert\w* rcb\b", excerpt)):
+        return True
+    # Transient air-raid messages can be withdrawn in minutes. A scheduled
+    # evening brief is unsuitable for relaying them as live instructions.
+    if _AIR_ALERT.search(title + " " + excerpt):
+        return False
+    if item.get("source") == "RCB":
+        return item.get("published_at") == now.strftime("%d.%m.%Y")
+    return age is not None and age <= 6 * 3600
 
 
 def translation_limit():
@@ -33,12 +63,15 @@ def claim_translation(conn, day, article_id, cap):
 
 
 def prepare_shortlisted_items(conn, client, session, timeout, items, limit, persist=False):
-    day = datetime.now(ZoneInfo('Europe/Warsaw')).date().isoformat()
+    now = datetime.now(ZoneInfo('Europe/Warsaw'))
+    day = now.date().isoformat()
     attempted = {row[0] for row in conn.execute(
         'SELECT article_id FROM digest_translation_attempts WHERE local_date=?', (day,))}
     cap = translation_limit()
     available = max(0, cap - len(attempted))
-    eligible = [item for item in items if item['summary_he'] or (available and item['article_id'] not in attempted)]
+    eligible = [dict(item, digest_time=now.isoformat(timespec="minutes")) for item in items
+                if (item['summary_he'] or (available and item['article_id'] not in attempted))
+                and timely_for_digest(item, now)]
     history = get_recent_story_items(conn, delivered_only=True)
     selected = shortlist_all_candidates(client, eligible, max(limit, cap), history)
     selected_count = len(selected)
@@ -55,7 +88,7 @@ def prepare_shortlisted_items(conn, client, session, timeout, items, limit, pers
                 if persist and not claim_translation(conn, day, item['article_id'], cap):
                     continue
                 translations += 1
-                article = {'id': item['article_id'], 'title': item['title'], 'link': item['url'],
+                article = {'id': item['article_id'], 'title': item['title'], 'link': item['url'], 'shortlisted': True,
                            'source': item['source'], 'summary': item.get('rss_summary', ''), 'date': item.get('published_at', '')}
                 try:
                     summary, reason = summarize_in_hebrew(client, session, timeout, article)

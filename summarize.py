@@ -119,7 +119,7 @@ _HEBREW_PROSE_MIN_RATIO = 0.32
 _HEBREW_PROSE_MIN_LETTERS = 14
 _HEBREW_RETRY_SENTINEL = "__HEBREW_RETRY__"
 _SANITIZE_HB_LINE = re.compile(
-    r"[^\u0590-\u05FF\uFB1D-\uFB4FA-Za-z0-9\u00C0-\u024F\s,.:;!?%()\"\'-]"
+    r"[^\u0590-\u05FF\uFB1D-\uFB4FA-Za-z0-9\u00C0-\u024F\s,.:;!?%()\"\'–—−+°€$£₪¥/‰-]"
 )
 
 _ISRAEL_MENTION_RE = re.compile(
@@ -438,8 +438,10 @@ def summarize_in_hebrew(
     ):
         return None, fuel_price_churn_skip_reason()
 
-    decision = classify(client, text)
-    if decision == "SKIP":
+    # A finalist has already passed national selection. A second, cheaper
+    # classifier can veto valid decisions such as a Polish household tariff.
+    if not article.get("shortlisted") and classify(client, text) == "SKIP":
+        log.info("Classifier skipped article")
         return None, None
 
     stage2_limit = int(STAGE2_INPUT_CHARS_DEFAULT)
@@ -496,6 +498,7 @@ def summarize_in_hebrew(
         result = (response.choices[0].message.content or "").strip()
 
         if result.upper().startswith("SKIP") or result.startswith("סקיפ"):
+            log.info("Summary model skipped article")
             return None, None
 
         is_insuf = result.upper().startswith("INSUF") or result.startswith("לא מספיק")

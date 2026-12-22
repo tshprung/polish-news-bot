@@ -6,7 +6,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-import feedparser
+from official_sources import read_feed
 from retry_queue import retry_articles_and_states, init_retry_queue
 
 from config import (
@@ -227,8 +227,8 @@ def get_new_articles(conn):
     min_dt = now_utc - timedelta(hours=int(MAX_ARTICLE_AGE_HOURS))
     for feed_url in FEEDS:
         try:
-            feed = feedparser.parse(feed_url)
-            for entry in feed.entries:
+            source, entries = read_feed(feed_url, now_utc)
+            for entry in entries:
                 article_id = entry.get("id") or entry.get("link")
                 if not article_id or article_id in queued_ids:
                     continue
@@ -238,7 +238,7 @@ def get_new_articles(conn):
                 exists = conn.execute("SELECT 1 FROM seen_articles WHERE id = ?", (article_id,)).fetchone()
                 if exists:
                     continue
-                published = entry.get("published_parsed")
+                published = entry.get("published_parsed") or entry.get("updated_parsed")
                 dt = datetime(*published[:6], tzinfo=timezone.utc) if published else now_utc
                 if dt < min_dt:
                     conn.execute("INSERT OR IGNORE INTO seen_articles (id) VALUES (?)", (article_id,))
@@ -250,8 +250,8 @@ def get_new_articles(conn):
                     "link": entry.get("link") or article_id,
                     "title": entry.get("title", ""),
                     "summary": re.sub(r"<[^>]+>", "", entry.get("summary", "")),
-                    "source": feed.feed.get("title", feed_url),
-                    "date": dt_local.strftime("%d.%m.%Y %H:%M"),
+                    "source": source,
+                    "date": entry.get("date_only") or dt_local.strftime("%d.%m.%Y %H:%M"),
                     "sort_key": dt,
                 })
         except Exception as e:
