@@ -50,6 +50,7 @@ def edit_hebrew_items(client, items: list[dict], _attempt: int = 0) -> list[dict
                 "If the actor or institution is unclear in the supplied text, do not guess its identity: "
                 "use a grammatical passive sentence or describe only the confirmed action and recipient. "
                 "Preserve attribution, uncertainty, allegations and legal status. Every number in the result must be supported by the source. "
+                "For Polish zarzuty describe the suspicions (חשודים). Reserve כתב אישום for an actual indictment (akt oskarżenia). "
                 "Never turn a proposal into an approved law, or an acquittal into a sentence. "
                 "Use natural modern Hebrew, 1-2 complete sentences, at most 60 words per item. "
                 "If a name or institution cannot be confidently transliterated, preserve its ORIGINAL Latin spelling "
@@ -105,6 +106,12 @@ def edit_hebrew_items(client, items: list[dict], _attempt: int = 0) -> list[dict
             if not numeric_tokens(text).issubset(numeric_tokens(source)):
                 log.warning("Unsupported numeric facts for item %s; left pending", key)
                 retry_items.append(dict(original, validation_feedback="Omit unsupported numbers and times. Every digit must occur in the original source; do not add detail to the draft."))
+                continue
+            if (re.search(r"כתב(?:י)?\s+אישום", text) and re.search(r"\bzarzut\w*", source, re.I)
+                    and not re.search(r"\bakt\w*\s+oskarżenia\b", source, re.I)):
+                retry_items.append(dict(original, validation_feedback=(
+                    "The source describes zarzuty without an explicit indictment. Describe the suspected "
+                    "conduct and attribute it to investigators. Do not say כתב אישום or כתבי אישום.")))
                 continue
         else:
             numbers = lambda value: sorted(re.findall(r"\d+(?:[.,]\d+)*", value))

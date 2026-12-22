@@ -74,6 +74,15 @@ def test_polish_and_english_number_formatting_matches():
     assert numeric_tokens('2 047,34 zł') == numeric_tokens('2,047.34 זלוטי')
 
 
+@pytest.mark.parametrize("detail,allowed", [("", False), (" Do sądu trafił akt oskarżenia.", True)])
+def test_charges_alone_do_not_establish_an_indictment(detail, allowed):
+    source = "Prokuratura przedstawiła policjantom zarzuty." + detail
+    text = "הפרקליטות הגישה כתב אישום נגד השוטרים."
+    client = response_client({"items": [{"id": "1", "verified": True, "evidence": [source], "summary_he": text}]})
+    result = edit_hebrew_items(client, [{"id": 1, "source_text": source, "summary_he": text}])
+    assert bool(result) is allowed
+
+
 def test_source_evidence_accepts_outer_polish_quotation_marks():
     source = 'Policjant ma 43 lata i został zatrzymany.'
     client = response_client({'items': [{'id': '1', 'verified': True,
