@@ -103,14 +103,21 @@ def test_review_failure_refills_from_reserves(conn, stages, monkeypatch):
 
 
 def test_editorial_filter_of_verified_drafts_uses_reserves_without_forcing_filler(conn, stages, monkeypatch):
-    calls=[]
+    calls = []
+    approved = []
     def select(client, items, limit, history):
         calls.append(len(items))
-        return items[:6] if len(calls)==2 else items[:limit]
+        if len(calls) == 2:
+            approved.extend(items[:6])
+            return approved
+        if len(calls) == 3:
+            assert history == approved
+            assert limit == 2 and not any(item in approved for item in items)
+        return items[:limit]
     monkeypatch.setattr(pipeline,'shortlist_all_candidates',select)
     result=pipeline.prepare_shortlisted_items(conn,None,None,None,seed(conn),8,persist=True)
     assert len(result)==8 and stages.call_count==10
-    assert calls==[20,8,8]
+    assert calls == [20, 8, 2]
 
 
 def test_bad_review_batch_does_not_discard_previously_verified_stories(conn, stages, monkeypatch):

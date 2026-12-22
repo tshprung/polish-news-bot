@@ -75,7 +75,7 @@ def prepare_shortlisted_items(conn, client, session, timeout, items, limit, pers
     history = get_recent_story_items(conn, delivered_only=True)
     selected = shortlist_all_candidates(client, eligible, max(limit, cap), history)
     selected_count = len(selected)
-    accepted, translations, needs_final_selection = [], 0, False
+    accepted, translations, approved_count = [], 0, 0
     while selected and len(accepted) < limit:
         # Verify the leading stories first; use reserves only to replace failures.
         batch, selected = selected[:limit-len(accepted)], selected[limit-len(accepted):]
@@ -123,15 +123,17 @@ def prepare_shortlisted_items(conn, client, session, timeout, items, limit, pers
                 try:
                     verified = edit_hebrew_items(client, sourced)
                     accepted.extend(verified)
-                    needs_final_selection = needs_final_selection or bool(verified)
                     break
                 except (ValueError, TypeError):
                     log.warning('Invalid Hebrew review batch (attempt %d); retaining verified items and using reserves', attempt+1)
-        if len(accepted) >= limit:
-            accepted = shortlist_all_candidates(client, accepted, limit, history)
-            needs_final_selection = False
-    if accepted and needs_final_selection:
-        accepted = shortlist_all_candidates(client, accepted, limit, history)
+        if len(accepted) > approved_count and (len(accepted) >= limit or not selected):
+            # A reserve fills a vacancy. Re-ranking previously approved stories
+            # on every refill could drop another story and shrink the edition.
+            approved = accepted[:approved_count]
+            additions = shortlist_all_candidates(client, accepted[approved_count:],
+                                                  limit - approved_count, history + approved)
+            accepted = approved + additions
+            approved_count = len(accepted)
     log.info('Daily translation shortlist: candidates=%d shortlisted=%d translated=%d verified=%d persist=%s',
              len(items), selected_count, translations, len(accepted), persist)
     return accepted[:limit]
